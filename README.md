@@ -100,13 +100,16 @@ Tinycap has its own GIF encoder (`Sources/TinycapCore/GIFEncoder.swift`), writte
 ```sh
 scripts/build-app.sh            # release, universal (arm64 + x86_64) → build/Tinycap.app
 CONFIG=debug scripts/build-app.sh
+VARIANT=dev scripts/build-app.sh   # → build/Tinycap Dev.app: its own settings and permissions, no updater
 scripts/test.sh                 # unit tests for TinycapCore + WebM bridge round trip
 scripts/export-check.sh         # encodes a synthetic recording to MP4, WebM and GIF and verifies the files
 scripts/build-vpx.sh            # builds libvpx + libwebm from pinned source (run automatically by the others)
 open build/Tinycap.app
 ```
 
-`swift build` and `swift test` also work, and `Package.swift` opens in Xcode (run `scripts/build-vpx.sh` once first).
+The scripts need only the Command Line Tools (Swift 6.1 or later), not Xcode. XCTest comes with Xcode, so without it `scripts/test.sh` runs the same tests on a small stand-in (`Tests/XCTestStandIn`).
+
+With Xcode, `swift build` and `swift test` also work, and `Package.swift` opens in Xcode (run `scripts/build-vpx.sh` once first).
 
 ### WebM dependencies
 

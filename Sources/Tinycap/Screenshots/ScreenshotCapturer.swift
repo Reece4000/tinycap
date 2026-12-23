@@ -1,5 +1,5 @@
 import AppKit
-import ScreenCaptureKit
+@preconcurrency import ScreenCaptureKit
 import TinycapCore
 
 /// One still image of the chosen target, at full Retina resolution (SS-2).

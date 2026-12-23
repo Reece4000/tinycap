@@ -107,8 +107,9 @@ struct MasterInfo: Sendable {
         var tracks: [MasterAudioTrack] = []
         for track in try await asset.loadTracks(withMediaType: .audio) {
             let metadata = try await track.load(.metadata)
-            let names = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .quickTimeUserDataTrackName)
-            let name = try await names.first?.load(.stringValue)
+            // A .mov keeps the name as its own item; macOS 15 writes it to an MP4 as a title.
+            let named = metadata.first { [.quickTimeUserDataTrackName, .identifier3GPUserDataTitle].contains($0.identifier) }
+            let name = try await named?.load(.stringValue)
             let source = name.flatMap(AudioSource.init(trackName:)) ?? .system
             tracks.append(MasterAudioTrack(trackID: track.trackID, source: source))
         }

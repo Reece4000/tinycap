@@ -1,5 +1,5 @@
 import AVFoundation
-import ScreenCaptureKit
+@preconcurrency import ScreenCaptureKit
 import os
 import TinycapCore
 
