@@ -46,6 +46,21 @@ final class AudioSettingsTests: XCTestCase {
         XCTAssertEqual(RecordingSettings(recordsSystemAudio: true, recordsMicrophone: false).audioSources, [.system])
     }
 
+    func testSoundAloneFallsBackToSystemAudio() {
+        XCTAssertEqual(RecordingSettings().soundOnlySources, [.system], "both off still records something")
+        XCTAssertEqual(RecordingSettings(recordsMicrophone: true).soundOnlySources, [.microphone])
+        XCTAssertEqual(RecordingSettings(recordsSystemAudio: true, recordsMicrophone: true).soundOnlySources, [.system, .microphone])
+        XCTAssertEqual(RecordingSettings().audioSources, [], "video recordings stay silent")
+    }
+
+    func testSoundFormatIsRememberedApartFromVideo() {
+        let d = defaults()
+        XCTAssertEqual(d.string(forKey: PreferenceKey.soundFormat), "m4a")
+        XCTAssertEqual(d.string(forKey: PreferenceKey.exportFormat), "mp4")
+        XCTAssertEqual(ExportFormat.videoFormats + ExportFormat.soundFormats, ExportFormat.allCases)
+        XCTAssertEqual(ExportFormat.soundFormats.map(\.fileExtension), ["m4a", "wav"])
+    }
+
     func testTrackNamesRoundTrip() {
         for source in AudioSource.allCases {
             XCTAssertEqual(AudioSource(trackName: source.trackName), source)

@@ -23,6 +23,7 @@ struct FileNameField: View {
                 .frame(width: width)
                 .accessibilityLabel("File name")
             Text(".\(pathExtension)")
+                .fixedSize()
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
         }

@@ -33,6 +33,8 @@ public enum PreferenceKey {
     public static let exportQuality = "export.quality"
     public static let exportScale = "export.scale"
     public static let exportFormat = "export.format"
+    /// M4A or WAV, for sound recordings.
+    public static let soundFormat = "export.soundFormat"
     public static let gifFPS = "gif.fps"
     public static let gifScale = "gif.scale"
     public static let gifColors = "gif.colors"
@@ -62,6 +64,7 @@ public enum PreferenceKey {
             exportQuality: ExportSettings.defaultQuality,
             exportScale: OutputScale.full.storageValue,
             exportFormat: ExportFormat.mp4.rawValue,
+            soundFormat: ExportFormat.m4a.rawValue,
             gifFitTargetMB: 10,
             separateAudioTracks: false,
             deviceSound: true,
@@ -113,6 +116,12 @@ public struct RecordingSettings: Sendable, Equatable {
     /// The sound sources this recording captures, in track order.
     public var audioSources: [AudioSource] {
         (recordsSystemAudio ? [.system] : []) + (recordsMicrophone ? [.microphone] : [])
+    }
+
+    /// The sources for a recording of sound alone: the chosen ones, or system audio when
+    /// both are off.
+    public var soundOnlySources: [AudioSource] {
+        audioSources.isEmpty ? [.system] : audioSources
     }
 
     public init(defaults: UserDefaults) {

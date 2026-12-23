@@ -6,12 +6,15 @@ enum FormatSettings: Sendable, Equatable {
     case mp4(ExportSettings)
     case webm(WebMSettings)
     case gif(GIFSettings)
+    /// M4A or WAV.
+    case sound(ExportFormat)
 
     var format: ExportFormat {
         switch self {
         case .mp4: return .mp4
         case .webm: return .webm
         case .gif: return .gif
+        case .sound(let format): return format
         }
     }
 
@@ -20,6 +23,7 @@ enum FormatSettings: Sendable, Equatable {
         case .mp4(let s): return s.outputSize(for: source)
         case .webm(let s): return s.outputSize(for: source)
         case .gif(let s): return s.outputSize(for: source)
+        case .sound: return (0, 0)
         }
     }
 }
@@ -29,7 +33,7 @@ struct ExportOptions: Sendable {
     /// Part of the master to keep; nil exports all of it.
     var timeRange: CMTimeRange?
     var format: FormatSettings
-    /// Sound tracks of the master to keep. Only MP4 carries sound; WebM and GIF ignore it.
+    /// Sound tracks of the master to keep. WebM and GIF ignore it.
     var audioTrackIDs: [CMPersistentTrackID] = []
     /// Keep each sound source as its own track instead of mixing them into one. Browsers
     /// (Chrome, Slack, GitHub) play only the first track, so mixing is the default.
@@ -55,20 +59,23 @@ enum Exporters {
         case .mp4: return MP4Exporter()
         case .webm: return WebMExporter()
         case .gif: return GIFExporter()
+        case .m4a, .wav: return SoundExporter(format: format)
         }
     }
 }
 
 enum ExportError: LocalizedError {
     case noVideoTrack
+    case noSound
     case wrongFormat
     case cannotEncode(String)
 
     var errorDescription: String? {
         switch self {
         case .noVideoTrack: return "The recording has no video."
+        case .noSound: return "The recording has no sound."
         case .wrongFormat: return "Internal error: options don't match the exporter."
-        case .cannotEncode(let reason): return "Tinycap couldn't encode the video: \(reason)"
+        case .cannotEncode(let reason): return "Tinycap couldn't encode the recording: \(reason)"
         }
     }
 }
@@ -83,22 +90,26 @@ struct MasterAudioTrack: Sendable, Equatable, Identifiable {
 /// Facts about a master recording, loaded once for the preview and estimates.
 struct MasterInfo: Sendable {
     let duration: Double
-    /// Encoded pixel size of the video track.
+    /// Encoded pixel size of the video track; zero for a sound recording.
     let pixelSize: CGSize
     let frameRate: Double
     /// System audio, then microphone; empty for recordings without sound.
     let audioTracks: [MasterAudioTrack]
+    /// A sound recording: no video track.
+    var isSoundOnly: Bool { pixelSize == .zero }
 
     static func load(_ url: URL) async throws -> MasterInfo {
         let asset = AVURLAsset(url: url)
-        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw ExportError.noVideoTrack }
-        let (size, fps) = try await track.load(.naturalSize, .nominalFrameRate)
+        let video = try await asset.loadTracks(withMediaType: .video).first
+        let sound = try await audioTracks(of: asset)
+        guard video != nil || !sound.isEmpty else { throw ExportError.noVideoTrack }
+        let (size, fps) = try await video?.load(.naturalSize, .nominalFrameRate) ?? (.zero, 0)
         let duration = try await asset.load(.duration)
         return MasterInfo(
             duration: max(duration.seconds.isFinite ? duration.seconds : 0, 0),
             pixelSize: size,
             frameRate: fps > 0 ? Double(fps) : 30,
-            audioTracks: try await audioTracks(of: asset)
+            audioTracks: sound
         )
     }
 

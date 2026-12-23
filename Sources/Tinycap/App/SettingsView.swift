@@ -235,7 +235,7 @@ private struct RecordingSettingsView: View {
                 Toggle("Reduce echo from speakers", isOn: $reducesEcho)
                     .disabled(!recordsMicrophone)
                     .help("Removes the Mac's own sound from the microphone, as FaceTime does. Also evens out the voice level and lowers background noise. Turn it off for a studio microphone or when you wear headphones.")
-                Text("Sound is kept only in MP4 exports, mixed into one track unless you choose separate tracks when exporting. Echo reduction keeps speaker sound out of the microphone; turn it off for a studio microphone or headphones.")
+                Text("Record Sound uses these too; with both off, it records system audio. Video exports keep sound only in MP4. Sound is mixed into one track unless you choose separate tracks when exporting. Echo reduction keeps speaker sound out of the microphone; turn it off for a studio microphone or headphones.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -452,7 +452,7 @@ private struct ExportSettingsView: View {
     var body: some View {
         Form {
             Picker("Default format", selection: $format) {
-                ForEach(ExportFormat.allCases) { Text($0.displayName).tag($0.rawValue) }
+                ForEach(ExportFormat.videoFormats) { Text($0.displayName).tag($0.rawValue) }
             }
 
             Section("MP4") {

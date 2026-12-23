@@ -105,6 +105,12 @@ final class KeyComboTests: XCTestCase {
         XCTAssertTrue(KeyCombo(keyCode: 0x60, modifiers: [], keyName: "F5").isValidGlobalShortcut)
     }
 
+    func testRecordSoundHasItsOwnShortcut() {
+        XCTAssertEqual(ShortcutAction.recordSound.title, "Record Sound")
+        XCTAssertEqual(ShortcutAction.recordSound.defaultCombo.displayString, "⌃⌥⌘D")
+        XCTAssertEqual(Set(ShortcutAction.allCases.map(\.defaultCombo)).count, ShortcutAction.allCases.count)
+    }
+
     func testStoreDefaultsClearAndConflicts() {
         let defaults = UserDefaults(suiteName: "KeyComboTests-\(UUID().uuidString)")!
         let store = ShortcutStore(defaults: defaults)

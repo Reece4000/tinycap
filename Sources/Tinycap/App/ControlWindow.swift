@@ -22,6 +22,10 @@ final class ControlWindowController {
                     self?.window?.orderOut(nil)
                     self?.coordinator.begin(mode)
                 },
+                recordSound: { [weak self] in
+                    self?.window?.orderOut(nil)
+                    self?.coordinator.beginSound()
+                },
                 openSettings: { [weak self] in
                     self?.window?.orderOut(nil)
                     self?.openSettings()
@@ -41,6 +45,7 @@ final class ControlWindowController {
 
 private struct ControlView: View {
     let record: (CaptureMode) -> Void
+    let recordSound: () -> Void
     let openSettings: () -> Void
 
     var body: some View {
@@ -59,9 +64,10 @@ private struct ControlView: View {
                 }
             }
             HStack {
-                button(.recordArea, mode: .area)
-                button(.recordWindow, mode: .window)
-                button(.recordScreen, mode: .screen)
+                button(.recordArea) { record(.area) }
+                button(.recordWindow) { record(.window) }
+                button(.recordScreen) { record(.screen) }
+                button(.recordSound, perform: recordSound)
             }
             HStack {
                 Text("Stop: \(ShortcutManager.shared.combo(for: .stop)?.displayString ?? "click the menu-bar timer")")
@@ -71,13 +77,11 @@ private struct ControlView: View {
             }
         }
         .padding(20)
-        .frame(width: 440)
+        .frame(width: 560)
     }
 
-    private func button(_ action: ShortcutAction, mode: CaptureMode) -> some View {
-        Button {
-            record(mode)
-        } label: {
+    private func button(_ action: ShortcutAction, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
             VStack(spacing: 2) {
                 Text(action.title)
                 Text(ShortcutManager.shared.combo(for: action)?.displayString ?? " ")

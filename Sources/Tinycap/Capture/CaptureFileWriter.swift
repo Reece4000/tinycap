@@ -9,14 +9,19 @@ import TinycapCore
 ///
 /// Recordings without sound don't use this; they keep `SCRecordingOutput`. iPhone and
 /// iPad recordings (DV-3) always do, fed from an AVCaptureSession on the same host clock.
+///
+/// Sound recordings have no video track; their file starts at the first sound. Their sound
+/// is kept lossless, so a WAV is a true copy and an M4A is only compressed once.
 final class CaptureFileWriter: NSObject, SCStreamOutput, @unchecked Sendable {
     enum WriterError: LocalizedError {
         case noVideo
+        case noSound
         case failed(String)
 
         var errorDescription: String? {
             switch self {
             case .noVideo: return "No video was captured."
+            case .noSound: return "No sound was captured."
             case .failed(let reason): return reason
             }
         }
@@ -26,9 +31,12 @@ final class CaptureFileWriter: NSObject, SCStreamOutput, @unchecked Sendable {
     let queue: DispatchQueue
 
     private let writer: AVAssetWriter
-    private let video: AVAssetWriterInput
+    /// Nil for a sound recording.
+    private let video: AVAssetWriterInput?
     private let audio: [AudioSource: AVAssetWriterInput]
     private var sessionStart: CMTime?
+    /// Where each source's sound ends so far, in a sound recording.
+    private var soundEnd: [AudioSource: CMTime] = [:]
     private var lastTime: CMTime = .zero
     private var lastVideoTime: CMTime?
     private var isFinishing = false
@@ -36,12 +44,8 @@ final class CaptureFileWriter: NSObject, SCStreamOutput, @unchecked Sendable {
     /// `letterbox` fits frames of another size into width × height instead of
     /// stretching them (a device rotated mid-recording, DV-7). `queue` is the queue the
     /// caller delivers samples on, if it has one.
-    init(url: URL, width: Int, height: Int, frameRate: Int, sources: [AudioSource],
-         letterbox: Bool = false, queue: DispatchQueue? = nil) throws {
-        self.queue = queue ?? DispatchQueue(label: "app.tinycap.capture-writer", qos: .userInitiated)
-        try? FileManager.default.removeItem(at: url)
-        writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-
+    convenience init(url: URL, width: Int, height: Int, frameRate: Int, sources: [AudioSource],
+                     letterbox: Bool = false, queue: DispatchQueue? = nil) throws {
         // A high bitrate: the master is re-encoded on export, so it only has to be clean.
         let bitrate = Double(width * height * frameRate) * 0.2
         var videoSettings: [String: Any] = [
@@ -57,17 +61,38 @@ final class CaptureFileWriter: NSObject, SCStreamOutput, @unchecked Sendable {
             ] as [String: Any],
         ]
         if letterbox { videoSettings[AVVideoScalingModeKey] = AVVideoScalingModeResizeAspect }
-        video = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+        let video = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         video.expectsMediaDataInRealTime = true
+        try self.init(url: url, video: video, sources: sources, queue: queue)
+    }
+
+    /// A sound recording: `sources` and no video.
+    convenience init(url: URL, soundFrom sources: [AudioSource]) throws {
+        try self.init(url: url, video: nil, sources: sources, queue: nil)
+    }
+
+    private init(url: URL, video: AVAssetWriterInput?, sources: [AudioSource], queue: DispatchQueue?) throws {
+        self.queue = queue ?? DispatchQueue(label: "app.tinycap.capture-writer", qos: .userInitiated)
+        try? FileManager.default.removeItem(at: url)
+        writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        self.video = video
+        // Sound recordings can run for hours, so one cut off by a crash can still be opened,
+        // up to its last few seconds.
+        if video == nil { writer.movieFragmentInterval = CMTime(value: 5, timescale: 1) }
 
         var audio: [AudioSource: AVAssetWriterInput] = [:]
         for source in sources {
-            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC,
+            var settings: [String: Any] = [
+                AVFormatIDKey: video == nil ? kAudioFormatAppleLossless : kAudioFormatMPEG4AAC,
                 AVSampleRateKey: AudioSource.sampleRate,
                 AVNumberOfChannelsKey: source.channelCount,
-                AVEncoderBitRateKey: source.bitrate,
-            ])
+            ]
+            if video == nil {
+                settings[AVEncoderBitDepthHintKey] = 16
+            } else {
+                settings[AVEncoderBitRateKey] = source.bitrate
+            }
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
             input.expectsMediaDataInRealTime = true
             let name = AVMutableMetadataItem()
             name.identifier = .quickTimeUserDataTrackName
@@ -78,7 +103,7 @@ final class CaptureFileWriter: NSObject, SCStreamOutput, @unchecked Sendable {
         self.audio = audio
 
         super.init()
-        for input in [video] + sources.compactMap({ audio[$0] }) {
+        for input in [video].compactMap({ $0 }) + sources.compactMap({ audio[$0] }) {
             guard writer.canAdd(input) else { throw WriterError.failed("Can't write \(input.mediaType.rawValue) to the recording.") }
             writer.add(input)
         }
@@ -93,8 +118,8 @@ final class CaptureFileWriter: NSObject, SCStreamOutput, @unchecked Sendable {
         guard !isFinishing, writer.status == .writing, sample.isValid else { return }
         switch type {
         case .screen: appendScreenFrame(sample)
-        case .audio: appendAudio(sample, to: audio[.system])
-        case .microphone: appendAudio(sample, to: audio[.microphone])
+        case .audio: appendAudio(sample, from: .system)
+        case .microphone: appendAudio(sample, from: .microphone)
         @unknown default: break
         }
     }
@@ -117,7 +142,7 @@ final class CaptureFileWriter: NSObject, SCStreamOutput, @unchecked Sendable {
     /// A sound buffer from an AVCaptureSession, delivered on `queue`.
     func appendCapturedAudio(_ sample: CMSampleBuffer, source: AudioSource) {
         guard !isFinishing, writer.status == .writing, sample.isValid else { return }
-        appendAudio(sample, to: audio[source])
+        appendAudio(sample, from: source)
     }
 
     private func appendVideo(_ sample: CMSampleBuffer) {
@@ -129,17 +154,42 @@ final class CaptureFileWriter: NSObject, SCStreamOutput, @unchecked Sendable {
             writer.startSession(atSourceTime: time)
             sessionStart = time
         }
-        guard video.isReadyForMoreMediaData, video.append(sample) else { return }
+        guard let video, video.isReadyForMoreMediaData, video.append(sample) else { return }
         lastVideoTime = time
         lastTime = max(lastTime, time)
     }
 
-    private func appendAudio(_ sample: CMSampleBuffer, to input: AVAssetWriterInput?) {
-        guard let input, let start = sessionStart else { return }
+    private func appendAudio(_ sample: CMSampleBuffer, from source: AudioSource) {
+        guard let input = audio[source] else { return }
         let time = sample.presentationTimeStamp
-        guard time >= start, input.isReadyForMoreMediaData, input.append(sample) else { return }
+        if video == nil, sessionStart == nil {
+            // With no frame to wait for, the file starts at the first sound.
+            writer.startSession(atSourceTime: time)
+            sessionStart = time
+        }
+        guard let start = sessionStart else { return }
+        guard time >= start, input.isReadyForMoreMediaData else { return }
+        if video == nil { fillGap(before: sample, from: source, input: input, start: start) }
+        guard input.append(sample) else { return }
         let end = time + sample.duration
         lastTime = max(lastTime, end.isValid ? end : time)
+        if end.isValid { soundEnd[source] = (soundEnd[source] ?? time) + sample.duration }
+    }
+
+    /// Keeps the sources of a sound recording in step. The writer joins a source's buffers
+    /// end to end whatever their times say, so where one starts late or misses some, silence
+    /// goes in. Later on, differences too short to hear are left until they add up.
+    private func fillGap(before sample: CMSampleBuffer, from source: AudioSource, input: AVAssetWriterInput, start: CMTime) {
+        let time = sample.presentationTimeStamp
+        let allowed = CMTime(value: soundEnd[source] == nil ? 0 : 50, timescale: 1000)
+        var end = soundEnd[source] ?? start
+        guard time - end > allowed else { return }
+        while time > end, input.isReadyForMoreMediaData,
+              let silence = sample.silence(at: end, lasting: min(time - end, CMTime(value: 1, timescale: 1))),
+              input.append(silence) {
+            end = end + silence.duration
+        }
+        soundEnd[source] = end
     }
 
     /// Microphone samples from `EchoCancelledMicrophone`, timed on the same host clock.
@@ -148,7 +198,7 @@ final class CaptureFileWriter: NSObject, SCStreamOutput, @unchecked Sendable {
         let handoff = SampleHandoff(sample: sample)
         queue.async { [self] in
             guard !isFinishing, writer.status == .writing, handoff.sample.isValid else { return }
-            appendAudio(handoff.sample, to: audio[.microphone])
+            appendAudio(handoff.sample, from: .microphone)
         }
     }
 
@@ -168,7 +218,7 @@ final class CaptureFileWriter: NSObject, SCStreamOutput, @unchecked Sendable {
                     done.resume(returning: false)
                     return
                 }
-                video.markAsFinished()
+                video?.markAsFinished()
                 audio.values.forEach { $0.markAsFinished() }
                 writer.endSession(atSourceTime: lastTime)
                 done.resume(returning: true)
@@ -177,7 +227,7 @@ final class CaptureFileWriter: NSObject, SCStreamOutput, @unchecked Sendable {
         if writer.status == .failed {
             throw WriterError.failed(writer.error?.localizedDescription ?? "Writing the recording failed.")
         }
-        guard started else { throw WriterError.noVideo }
+        guard started else { throw video == nil ? WriterError.noSound : WriterError.noVideo }
         await writer.finishWriting()
         guard writer.status == .completed else {
             throw WriterError.failed(writer.error?.localizedDescription ?? "Writing the recording failed.")

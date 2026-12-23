@@ -79,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .recordArea: self.coordinator.begin(.area)
             case .recordWindow: self.coordinator.begin(.window)
             case .recordScreen: self.coordinator.begin(.screen)
+            case .recordSound: self.coordinator.beginSound()
             case .stop: self.coordinator.stop()
             }
         }

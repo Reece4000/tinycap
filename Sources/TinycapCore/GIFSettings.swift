@@ -3,12 +3,20 @@ import Foundation
 
 public enum ExportFormat: String, Sendable, CaseIterable, Identifiable {
     case mp4, webm, gif
+    /// For sound recordings, which have no video.
+    case m4a, wav
+
+    public static let videoFormats: [ExportFormat] = [.mp4, .webm, .gif]
+    public static let soundFormats: [ExportFormat] = [.m4a, .wav]
+
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
         case .mp4: return "MP4"
         case .webm: return "WebM"
         case .gif: return "GIF"
+        case .m4a: return "M4A"
+        case .wav: return "WAV"
         }
     }
     public var fileExtension: String { rawValue }

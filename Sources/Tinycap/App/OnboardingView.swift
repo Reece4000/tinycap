@@ -40,7 +40,7 @@ struct OnboardingView: View {
             Text("Welcome to Tinycap")
                 .font(.title2.bold())
 
-            Text("Tinycap records a window, a screen or an area to a file on this Mac. Nothing is uploaded.\n\nTo record, macOS needs you to allow Screen Recording for Tinycap.")
+            Text("Tinycap records a window, a screen, an area or just sound to a file on this Mac. Nothing is uploaded.\n\nTo record, macOS needs you to allow Screen Recording for Tinycap.")
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 

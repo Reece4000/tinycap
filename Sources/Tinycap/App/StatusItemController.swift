@@ -130,15 +130,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         menu.addItem(.separator())
 
-        for (action, mode) in [(ShortcutAction.recordWindow, CaptureMode.window), (.recordScreen, .screen), (.recordArea, .area)] {
+        for (action, mode) in [(ShortcutAction.recordWindow, CaptureMode?.some(.window)), (.recordScreen, .screen), (.recordArea, .area), (.recordSound, nil)] {
             let combo = ShortcutManager.shared.combo(for: action)
-            let item = NSMenuItem(title: action.title, action: #selector(record(_:)), keyEquivalent: combo?.menuKeyEquivalent ?? "")
+            let item = NSMenuItem(title: action.title, action: mode == nil ? #selector(recordSound) : #selector(record(_:)),
+                                  keyEquivalent: combo?.menuKeyEquivalent ?? "")
             if let combo, combo.menuKeyEquivalent != nil {
                 item.keyEquivalentModifierMask = combo.eventModifierFlags
             } else if let combo {
                 item.toolTip = combo.displayString
             }
-            item.representedObject = mode.rawValue
+            item.representedObject = mode?.rawValue
             item.target = self
             item.isEnabled = !busy
             menu.addItem(item)
@@ -256,6 +257,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     @objc private func record(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let mode = CaptureMode(rawValue: raw) else { return }
         coordinator.begin(mode)
+    }
+
+    @objc private func recordSound() {
+        coordinator.beginSound()
     }
 
     @objc private func screenshot(_ sender: NSMenuItem) {
