@@ -106,6 +106,7 @@ VARIANT=dev scripts/build-app.sh   # → build/Tinycap Dev.app: its own settings
 scripts/test.sh                 # unit tests for TinycapCore + WebM bridge round trip
 scripts/export-check.sh         # encodes a synthetic recording to MP4, WebM and GIF and verifies the files
 scripts/sound-check.sh          # records generated sound with no video, exports M4A and WAV and verifies the files
+scripts/video-sound-check.sh    # records generated video and sound with dropouts and drift, and verifies they stay in step
 scripts/build-vpx.sh            # builds libvpx + libwebm from pinned source (run automatically by the others)
 open build/Tinycap.app
 ```
