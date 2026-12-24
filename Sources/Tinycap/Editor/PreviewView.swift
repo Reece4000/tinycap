@@ -13,9 +13,11 @@ struct PreviewView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlayerView(player: model.player)
-                .frame(minWidth: 480, minHeight: 240)
-                .background(Color.black)
+            if !model.isSoundOnly {
+                PlayerView(player: model.player)
+                    .frame(minWidth: 480, minHeight: 240)
+                    .background(Color.black)
+            }
 
             VStack(alignment: .leading, spacing: 14) {
                 timeline
@@ -28,6 +30,8 @@ struct PreviewView: View {
             .disabled(model.info == nil && !isFailed)
         }
         .frame(minWidth: 560)
+        // With no picture to fill the height, the window is as tall as its controls.
+        .fixedSize(horizontal: false, vertical: model.isSoundOnly)
         .alert(conflictTitle, isPresented: conflictShown) {
             Button("Keep Both") { model.export(existing: .keepBoth) }
             Button("Replace", role: .destructive) { model.export(existing: .replace) }
@@ -119,18 +123,20 @@ struct PreviewView: View {
             GridRow {
                 Text("Format")
                 Picker("Format", selection: $model.format) {
-                    ForEach(ExportFormat.allCases) { Text($0.displayName).tag($0) }
+                    ForEach(model.isSoundOnly ? ExportFormat.soundFormats : ExportFormat.videoFormats) { Text($0.displayName).tag($0) }
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 200)
+                .frame(width: model.isSoundOnly ? 133 : 200)
             }
             switch model.format {
             case .mp4: mp4Options
             case .webm: webmOptions
             case .gif: gifOptions
+            case .m4a, .wav: EmptyView()
             }
-            if !model.audioTracks.isEmpty {
+            // A sound recording with one source has nothing to turn off.
+            if model.audioTracks.count > (model.isSoundOnly ? 1 : 0) {
                 soundRow
             }
             GridRow {
@@ -156,12 +162,14 @@ struct PreviewView: View {
                         .toggleStyle(.checkbox)
                     }
                 }
-                if model.format == .mp4, model.keepsSeveralSources, !model.appPreview {
+                if model.format == .mp4 && !model.appPreview || model.format == .m4a, model.keepsSeveralSources {
                     Toggle("Separate tracks for editing", isOn: $model.separateAudioTracks)
                         .toggleStyle(.checkbox)
-                        .help("Off: one mixed track that plays everywhere. On: system audio and the microphone as separate tracks, for video editors; browsers, Slack and GitHub play only the first.")
+                        .help(model.isSoundOnly
+                            ? "Off: one mixed track that plays everywhere. On: system audio and the microphone as separate tracks, for editing; some players play only the first."
+                            : "Off: one mixed track that plays everywhere. On: system audio and the microphone as separate tracks, for video editors; browsers, Slack and GitHub play only the first.")
                 }
-                if model.format != .mp4 {
+                if model.format == .webm || model.format == .gif {
                     Text("Sound is kept only in MP4.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -341,7 +349,7 @@ struct PreviewView: View {
             case .none, .unavailable:
                 EmptyView()
             case .estimating(let previous):
-                Text("·").foregroundStyle(.tertiary)
+                separator
                 if let previous {
                     Text("about \(ByteSize.format(previous))").opacity(0.5)
                 } else {
@@ -349,7 +357,7 @@ struct PreviewView: View {
                 }
                 ProgressView().controlSize(.mini)
             case .bytes(let bytes):
-                Text("·").foregroundStyle(.tertiary)
+                separator
                 Text("about \(ByteSize.format(bytes))")
                     .help("Estimated by encoding a short sample of the kept range at these settings.")
             }
@@ -358,6 +366,11 @@ struct PreviewView: View {
         .font(.callout)
         .foregroundStyle(.secondary)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Between the pixel size and the file size.
+    @ViewBuilder private var separator: some View {
+        if model.outputSize != nil { Text("·").foregroundStyle(.tertiary) }
     }
 
     // MARK: - Footer

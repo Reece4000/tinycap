@@ -38,8 +38,8 @@ public struct FilenamePattern: Sendable, Equatable {
         Token(text: "{date}", help: "Date, as 2026-10-27"),
         Token(text: "{time}", help: "Time, as 20.45"),
         Token(text: "{seconds}", help: "Seconds, as 09"),
-        Token(text: "{app}", help: "The captured app, or the frontmost app for screen and area captures"),
-        Token(text: "{window}", help: "The captured window's title; empty for screen and area captures"),
+        Token(text: "{app}", help: "The captured app, or the frontmost app for screen and area captures; empty for sound recordings"),
+        Token(text: "{window}", help: "The captured window's title; empty for other captures"),
         Token(text: "{n}", help: "A counter that goes up by one with each file saved"),
     ]
 

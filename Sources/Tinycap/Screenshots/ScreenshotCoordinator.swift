@@ -1,5 +1,5 @@
 import AppKit
-import ScreenCaptureKit
+@preconcurrency import ScreenCaptureKit
 import TinycapCore
 
 /// Runs one screenshot: pick the target on the shared overlay (SS-1), capture (SS-2),

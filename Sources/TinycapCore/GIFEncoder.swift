@@ -143,7 +143,10 @@ public final class GIFEncoder {
         out += le16(delay)
         out += [f.transparent ? (palette.transparentIndex ?? 0) : 0, 0x00]
         // Image Descriptor: no local color table, not interlaced.
-        out += [0x2C] + le16(f.x) + le16(f.y) + le16(f.w) + le16(f.h) + [0x00]
+        // One append at a time: Swift 6.1 gives up type-checking these as a single sum.
+        out.append(0x2C)
+        for value in [f.x, f.y, f.w, f.h] { out += le16(value) }
+        out.append(0x00)
         out.append(UInt8(minCodeSize))
         var i = 0
         while i < f.lzw.count {

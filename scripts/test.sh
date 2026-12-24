@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds TinycapCore and its XCTest bundle with swiftc directly and runs the tests.
 # Equivalent to `swift test`, but works where the SwiftPM build service can't run.
+# XCTest comes with Xcode. With only the Command Line Tools, the same tests run on the small
+# stand-in in Tests/XCTestStandIn.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -8,9 +10,6 @@ OUT="$ROOT/build/test"
 MODCACHE="$ROOT/build/ModuleCache"
 ARCH="$(uname -m)"
 TARGET="$ARCH-apple-macos15.0"
-PLATFORM="$(xcrun --show-sdk-platform-path 2>/dev/null)"
-FRAMEWORKS="$PLATFORM/Developer/Library/Frameworks"
-USRLIB="$PLATFORM/Developer/usr/lib"
 
 rm -rf "$OUT" && mkdir -p "$OUT" "$MODCACHE"
 export CLANG_MODULE_CACHE_PATH="$MODCACHE"
@@ -19,6 +18,12 @@ xcrun swiftc -target "$TARGET" -swift-version 6 -module-cache-path "$MODCACHE" \
   -parse-as-library -enable-testing -module-name TinycapCore \
   -emit-library -static -emit-module -emit-module-path "$OUT/TinycapCore.swiftmodule" \
   -o "$OUT/libTinycapCore.a" "$ROOT"/Sources/TinycapCore/*.swift
+
+if xcrun --find xctest >/dev/null 2>&1; then
+
+PLATFORM="$(xcrun --show-sdk-platform-path 2>/dev/null)"
+FRAMEWORKS="$PLATFORM/Developer/Library/Frameworks"
+USRLIB="$PLATFORM/Developer/usr/lib"
 
 BUNDLE="$OUT/TinycapCoreTests.xctest"
 mkdir -p "$BUNDLE/Contents/MacOS"
@@ -40,6 +45,19 @@ xcrun swiftc -target "$TARGET" -swift-version 6 -module-cache-path "$MODCACHE" \
   -o "$BUNDLE/Contents/MacOS/TinycapCoreTests" "$ROOT"/Tests/TinycapCoreTests/*.swift
 
 xcrun xctest "$BUNDLE"
+
+else
+
+xcrun swiftc -target "$TARGET" -swift-version 6 -module-cache-path "$MODCACHE" \
+  -parse-as-library -module-name XCTest \
+  -emit-library -static -emit-module -emit-module-path "$OUT/XCTest.swiftmodule" \
+  -o "$OUT/libXCTest.a" "$ROOT/Tests/XCTestStandIn/XCTest.swift"
+xcrun swiftc -target "$TARGET" -swift-version 6 -module-cache-path "$MODCACHE" \
+  -module-name TinycapCoreTests -I "$OUT" -L "$OUT" -lTinycapCore -lXCTest \
+  -o "$OUT/TinycapCoreTests" "$ROOT/Tests/XCTestStandIn/main.swift" "$ROOT"/Tests/TinycapCoreTests/*.swift
+"$OUT/TinycapCoreTests"
+
+fi
 
 # WebM bridge: encode synthetic frames with libvpx/libwebm, then parse and decode them.
 "$ROOT/scripts/build-vpx.sh"

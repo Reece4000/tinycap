@@ -8,11 +8,14 @@ import TinycapCore
 final class PreviewWindowController: NSObject, NSWindowDelegate {
     let model: PreviewModel
     private let window: NSWindow
+    /// Sound previews are shorter, so they remember their own size and place.
+    private let frameName: String
     private let onClose: (PreviewWindowController) -> Void
 
-    init(master: URL, source: CaptureSource? = nil, onClose: @escaping (PreviewWindowController) -> Void) {
-        model = PreviewModel(master: master, source: source)
+    init(master: URL, source: CaptureSource? = nil, soundOnly: Bool = false, onClose: @escaping (PreviewWindowController) -> Void) {
+        model = PreviewModel(master: master, source: source, soundOnly: soundOnly)
         self.onClose = onClose
+        frameName = soundOnly ? "TinycapSoundPreview" : "TinycapPreview"
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 720, height: 600),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -24,11 +27,11 @@ final class PreviewWindowController: NSObject, NSWindowDelegate {
         window.title = "Tinycap Preview"
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.setFrameAutosaveName("TinycapPreview")
+        window.setFrameAutosaveName(frameName)
         window.contentViewController = NSHostingController(
             rootView: PreviewView(model: model, onDiscard: { [weak self] in self?.discard() })
         )
-        window.contentMinSize = NSSize(width: 560, height: 480)
+        window.contentMinSize = NSSize(width: 560, height: soundOnly ? 0 : 480)
     }
 
     /// ⇧⌘S from the hidden main menu: Export As…
@@ -37,7 +40,7 @@ final class PreviewWindowController: NSObject, NSWindowDelegate {
     }
 
     func show() {
-        if !window.setFrameUsingName("TinycapPreview") { window.center() }
+        if !window.setFrameUsingName(frameName) { window.center() }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
     }

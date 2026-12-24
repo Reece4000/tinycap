@@ -2,6 +2,7 @@ import AppKit
 
 /// Pixel-art menu-bar glyph derived from the app icon: capture corner brackets around
 /// a window with a title bar and a dot. Drawn as a template so it follows the menu bar.
+@MainActor
 enum MenuBarIcon {
     private static let pixels = [
         "####..........####",

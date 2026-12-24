@@ -156,8 +156,8 @@ final class DeviceSession: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func stopRecording() async throws -> URL {
         let (writer, url, end): (CaptureFileWriter?, URL?, CMTime) = await withCheckedContinuation { done in
             queue.async { [self] in
-                let result = (writer, outputURL, now)
-                writer = nil
+                let result = (self.writer, outputURL, now)
+                self.writer = nil
                 outputURL = nil
                 done.resume(returning: result)
             }

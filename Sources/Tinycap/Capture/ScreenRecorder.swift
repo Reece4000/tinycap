@@ -1,5 +1,5 @@
 import AVFoundation
-import ScreenCaptureKit
+@preconcurrency import ScreenCaptureKit
 import os
 import TinycapCore
 
@@ -34,7 +34,7 @@ enum RecorderError: LocalizedError {
 /// SCStream with SCRecordingOutput (macOS 15). With sound (AU-1–AU-3) a second,
 /// audio-only stream captures the whole system and the microphone, and
 /// `CaptureFileWriter` writes both streams' samples into one file. Frames stream to
-/// disk; nothing is held in memory.
+/// disk; nothing is held in memory. A sound recording uses the audio-only stream alone.
 @MainActor
 final class ScreenRecorder: NSObject {
     /// Called when the system stops the stream on its own (window closed, display
@@ -55,7 +55,9 @@ final class ScreenRecorder: NSObject {
     private var stopID = 0
     private var isStopping = false
 
-    var isRecording: Bool { stream != nil }
+    var isRecording: Bool { stream != nil || audioStream != nil }
+    /// The current recording is sound with no video.
+    var isSoundOnly: Bool { stream == nil && audioStream != nil }
 
     func start(
         target: CaptureTarget,
@@ -65,7 +67,7 @@ final class ScreenRecorder: NSObject {
         audioDisplay: SCDisplay? = nil,
         outputURL: URL
     ) async throws {
-        guard stream == nil else { throw RecorderError.alreadyRecording }
+        guard !isRecording else { throw RecorderError.alreadyRecording }
 
         let filter: SCContentFilter
         switch target {
@@ -147,6 +149,66 @@ final class ScreenRecorder: NSObject {
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         try stream.addStreamOutput(writer, type: .screen, sampleHandlerQueue: writer.queue)
 
+        let (audioStream, echoCancelledMic) = try makeAudioStream(
+            writer: writer, settings: settings, sources: sources, audioDisplay: audioDisplay, excludingApp: ownApp)
+        self.stream = stream
+        self.audioStream = audioStream
+        self.configuration = config
+        self.fileWriter = writer
+        self.echoCancelledMic = echoCancelledMic
+        self.outputURL = outputURL
+        isStopping = false
+        do {
+            // Sound first, so the first video frame already has sound to go with it.
+            try echoCancelledMic?.start(deviceID: settings.microphoneID)
+            try await audioStream.startCapture()
+            try await stream.startCapture()
+        } catch {
+            echoCancelledMic?.stop()
+            try? await audioStream.stopCapture()
+            writer.cancel()
+            reset()
+            throw error
+        }
+    }
+
+    /// Records sound alone, from `sources`, to a master with no video track.
+    func startSound(
+        settings: RecordingSettings,
+        sources: [AudioSource],
+        audioDisplay: SCDisplay,
+        excludingApp ownApp: SCRunningApplication?,
+        outputURL: URL
+    ) async throws {
+        guard !isRecording else { throw RecorderError.alreadyRecording }
+        let writer = try CaptureFileWriter(url: outputURL, soundFrom: sources)
+        let (audioStream, echoCancelledMic) = try makeAudioStream(
+            writer: writer, settings: settings, sources: sources, audioDisplay: audioDisplay, excludingApp: ownApp)
+        self.audioStream = audioStream
+        self.fileWriter = writer
+        self.echoCancelledMic = echoCancelledMic
+        self.outputURL = outputURL
+        isStopping = false
+        do {
+            try echoCancelledMic?.start(deviceID: settings.microphoneID)
+            try await audioStream.startCapture()
+        } catch {
+            echoCancelledMic?.stop()
+            writer.cancel()
+            reset()
+            throw error
+        }
+    }
+
+    /// The audio-only stream, delivering to `writer`, and the microphone with echo reduction
+    /// if that's on. Neither is started.
+    private func makeAudioStream(
+        writer: CaptureFileWriter,
+        settings: RecordingSettings,
+        sources: [AudioSource],
+        audioDisplay: SCDisplay,
+        excludingApp ownApp: SCRunningApplication?
+    ) throws -> (SCStream, EchoCancelledMicrophone?) {
         // Sound comes from the whole display, minus Tinycap, whatever the video shows.
         let audioFilter = SCContentFilter(display: audioDisplay, excludingApplications: ownApp.map { [$0] } ?? [],
                                           exceptingWindows: [])
@@ -177,25 +239,7 @@ final class ScreenRecorder: NSObject {
 
         Logger(subsystem: "app.tinycap.Tinycap", category: "recording").notice(
             "stream start with sound: \(sources.map(\.rawValue), privacy: .public), mic \(settings.microphoneID ?? "default", privacy: .public), echo reduction \(echoCancelledMic != nil, privacy: .public)")
-        self.stream = stream
-        self.audioStream = audioStream
-        self.configuration = config
-        self.fileWriter = writer
-        self.echoCancelledMic = echoCancelledMic
-        self.outputURL = outputURL
-        isStopping = false
-        do {
-            // Sound first, so the first video frame already has sound to go with it.
-            try echoCancelledMic?.start(deviceID: settings.microphoneID)
-            try await audioStream.startCapture()
-            try await stream.startCapture()
-        } catch {
-            echoCancelledMic?.stop()
-            try? await audioStream.stopCapture()
-            writer.cancel()
-            reset()
-            throw error
-        }
+        return (audioStream, echoCancelledMic)
     }
 
     /// Moves the captured region (window-region recordings follow their window).
@@ -208,12 +252,12 @@ final class ScreenRecorder: NSObject {
 
     /// Stops capture and waits until the master file is finalized on disk.
     func stop() async throws -> URL {
-        guard let stream, let outputURL else { throw RecorderError.notRecording }
+        guard isRecording, let outputURL else { throw RecorderError.notRecording }
         isStopping = true
         defer { reset() }
 
         if let fileWriter {
-            try? await stream.stopCapture()
+            try? await stream?.stopCapture()
             try? await audioStream?.stopCapture()
             echoCancelledMic?.stop()
             do {
@@ -224,6 +268,7 @@ final class ScreenRecorder: NSObject {
             return outputURL
         }
 
+        guard let stream else { throw RecorderError.notRecording }
         stopID += 1
         let id = stopID
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in

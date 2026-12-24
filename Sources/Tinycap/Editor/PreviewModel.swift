@@ -18,6 +18,8 @@ final class PreviewModel {
     }
 
     let master: URL
+    /// A sound recording: no picture, and saved as M4A or WAV.
+    let isSoundOnly: Bool
     let player: AVPlayer
     private(set) var info: MasterInfo?
     private(set) var phase: Phase = .loading
@@ -82,15 +84,18 @@ final class PreviewModel {
 
     /// `source` is nil for a recording recovered after a crash; it's then named by the
     /// time the recording was made.
-    init(master: URL, source: CaptureSource? = nil) {
+    init(master: URL, source: CaptureSource? = nil, soundOnly: Bool = false) {
         self.master = master
+        isSoundOnly = soundOnly
         let created = (try? master.resourceValues(forKeys: [.creationDateKey]))?.creationDate
         let source = source ?? CaptureSource(date: created ?? Date())
         self.source = source
         player = AVPlayer(url: master)
         player.actionAtItemEnd = .pause
         let defaults = UserDefaults.standard
-        let format = ExportFormat(rawValue: defaults.string(forKey: PreferenceKey.exportFormat) ?? "") ?? .mp4
+        let format = soundOnly
+            ? ExportFormat(rawValue: defaults.string(forKey: PreferenceKey.soundFormat) ?? "") ?? .m4a
+            : ExportFormat(rawValue: defaults.string(forKey: PreferenceKey.exportFormat) ?? "") ?? .mp4
         self.format = format
         gif = GIFSettings(defaults: defaults)
         webm = WebMSettings(defaults: defaults)
@@ -148,13 +153,14 @@ final class PreviewModel {
         case .mp4: return .mp4(mp4Settings)
         case .webm: return .webm(webm)
         case .gif: return .gif(gif)
+        case .m4a, .wav: return .sound(format)
         }
     }
 
     private var exporter: Exporter { Exporters.exporter(for: format) }
 
     var outputSize: (width: Int, height: Int)? {
-        info.map { formatSettings.outputSize(for: $0.pixelSize) }
+        isSoundOnly ? nil : info.map { formatSettings.outputSize(for: $0.pixelSize) }
     }
 
     /// Exporter options for start…end of the master.
@@ -190,7 +196,7 @@ final class PreviewModel {
         }
         player.currentItem?.audioMix = mix
         if case .exported = phase { phase = .ready }
-        if format == .mp4 { scheduleEstimate() }
+        if format == .mp4 || isSoundOnly { scheduleEstimate() }
     }
 
     /// Re-estimates after settings or trim settle. Encodes ~2 s of the real clip.
@@ -224,7 +230,7 @@ final class PreviewModel {
 
     private func persist() {
         let d = UserDefaults.standard
-        d.set(format.rawValue, forKey: PreferenceKey.exportFormat)
+        d.set(format.rawValue, forKey: isSoundOnly ? PreferenceKey.soundFormat : PreferenceKey.exportFormat)
         d.set(codec.rawValue, forKey: PreferenceKey.exportCodec)
         d.set(quality, forKey: PreferenceKey.exportQuality)
         d.set(scale.storageValue, forKey: PreferenceKey.exportScale)
@@ -365,7 +371,8 @@ final class PreviewModel {
         return nil
     }
 
-    var canExport: Bool { info != nil && !isExporting }
+    /// A sound recording needs at least one source on.
+    var canExport: Bool { info != nil && !isExporting && !(isSoundOnly && keptAudioTrackIDs.isEmpty) }
 
     enum ExistingFile { case ask, replace, keepBoth }
 

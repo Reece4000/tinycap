@@ -121,9 +121,10 @@ extension MP4Exporter {
         return EncodePipe.Lane(output: output, input: input, reportsProgress: false)
     }
 
-    /// Several sound tracks mixed into one stereo AAC track.
-    fileprivate static func mixedSoundLane(for tracks: [AVAssetTrack], reader: AVAssetReader, writer: AVAssetWriter,
-                                           bitrate: Int = AudioSource.system.bitrate) throws -> EncodePipe.Lane {
+    /// Several sound tracks mixed into one: stereo AAC, unless `outputSettings` says otherwise.
+    static func mixedSoundLane(for tracks: [AVAssetTrack], reader: AVAssetReader, writer: AVAssetWriter,
+                               bitrate: Int = AudioSource.system.bitrate,
+                               outputSettings: [String: Any]? = nil) throws -> EncodePipe.Lane {
         let output = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM,
             AVSampleRateKey: AudioSource.sampleRate,
@@ -137,7 +138,7 @@ extension MP4Exporter {
         guard reader.canAdd(output) else { throw ExportError.cannotEncode("can't mix the recording's sound") }
         reader.add(output)
 
-        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: outputSettings ?? [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: AudioSource.sampleRate,
             AVNumberOfChannelsKey: 2,
@@ -258,13 +259,13 @@ private final class Silence {
 /// Moves samples from reader to writer, one background queue per track so the reader
 /// is drained evenly. The AVFoundation objects are only touched from those queues (and
 /// before/after they run), so this is safe to share.
-private final class EncodePipe: @unchecked Sendable {
+final class EncodePipe: @unchecked Sendable {
     struct Lane {
         /// The next sample to write; nil when there are no more.
         let next: () -> CMSampleBuffer?
         let input: AVAssetWriterInput
-        /// The video lane drives the progress bar.
-        let reportsProgress: Bool
+        /// The video lane drives the progress bar, or the first sound lane without video.
+        var reportsProgress: Bool
 
         init(next: @escaping () -> CMSampleBuffer?, input: AVAssetWriterInput, reportsProgress: Bool) {
             self.next = next

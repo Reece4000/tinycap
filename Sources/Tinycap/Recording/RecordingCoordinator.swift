@@ -1,5 +1,5 @@
 import AppKit
-import ScreenCaptureKit
+@preconcurrency import ScreenCaptureKit
 import os
 import TinycapCore
 
@@ -77,34 +77,70 @@ final class RecordingCoordinator {
                     return
                 }
                 // Read after selection: the area bar can change these.
-                guard let settings = await prepareAudio(RecordingSettings(defaults: .standard)) else {
+                guard let settings = await prepareAudio(RecordingSettings(defaults: .standard)),
+                      await countDown(settings, over: selection.countdownRect) else {
                     state = .idle
                     return
                 }
-                if settings.countdown, let rect = selection.countdownRect {
-                    let countdown = CountdownController()
-                    self.countdown = countdown
-                    let completed = await countdown.run(over: rect)
-                    self.countdown = nil
-                    guard completed else {
-                        state = .idle
-                        return
-                    }
-                }
                 try await startRecording(selection.target, settings: settings, content: content, borderRect: selection.borderRect)
-            } catch SaveLocation.FolderError.notChosen {
-                // The user closed the save folder panel: a cancel, not an error.
-                state = .idle
             } catch {
-                state = .idle
-                if Permissions.isPermissionError(error) {
-                    Permissions.requestScreenRecordingAccess()
-                    onNeedsPermission()
-                } else {
-                    present(error, title: "Tinycap couldn't start recording")
-                }
+                couldNotStart(error)
             }
         }
+    }
+
+    /// Records sound with no video. There's nothing to select: it starts straight away.
+    func beginSound() {
+        guard state == .idle, canStart() else { return }
+        state = .selecting
+
+        Task {
+            do {
+                _ = try SaveLocation.shared.preparedFolder()
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                guard let settings = await prepareAudio(RecordingSettings(defaults: .standard), soundOnly: true),
+                      await countDown(settings, over: NSScreen.main?.frame) else {
+                    state = .idle
+                    return
+                }
+                guard let display = content.displays.first else {
+                    throw RecorderError.recordingFailed("No display to record sound from.")
+                }
+                let master = try Self.newMasterURL()
+                source = CaptureSource()
+                try await recorder.startSound(
+                    settings: settings,
+                    sources: settings.soundOnlySources,
+                    audioDisplay: display,
+                    excludingApp: await ownApplication(in: content),
+                    outputURL: master
+                )
+                state = .recording(startedAt: Date())
+            } catch {
+                couldNotStart(error)
+            }
+        }
+    }
+
+    private func couldNotStart(_ error: Error) {
+        state = .idle
+        if case SaveLocation.FolderError.notChosen = error {
+            // The user closed the save folder panel: a cancel, not an error.
+        } else if Permissions.isPermissionError(error) {
+            Permissions.requestScreenRecordingAccess()
+            onNeedsPermission()
+        } else {
+            present(error, title: "Tinycap couldn't start recording")
+        }
+    }
+
+    /// Counts down 3-2-1 if that's turned on. False if the user cancelled.
+    private func countDown(_ settings: RecordingSettings, over rect: CGRect?) async -> Bool {
+        guard settings.countdown, let rect else { return true }
+        let countdown = CountdownController()
+        self.countdown = countdown
+        defer { self.countdown = nil }
+        return await countdown.run(over: rect)
     }
 
     private func startRecording(
@@ -131,17 +167,7 @@ final class RecordingCoordinator {
             ownWindows.append(window)
         }
 
-        // Find Tinycap in a list that includes apps with no window on screen: after the
-        // picker closes Tinycap may have none, and the earlier on-screen-only list
-        // leaves it out. Without it, nothing of Tinycap's is excluded, and the
-        // click overlay (an exception to that exclusion) would be hidden instead.
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        let allApps = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        let ownApp = (allApps?.applications ?? content.applications).first { $0.processID == ownPID }
-        if ownApp == nil {
-            log.error("Tinycap not found in shareable applications; its own windows will be captured")
-        }
-
+        let ownApp = await ownApplication(in: content)
         do {
             try await recorder.start(
                 target: target,
@@ -167,18 +193,34 @@ final class RecordingCoordinator {
         state = .recording(startedAt: Date())
     }
 
+    /// Finds Tinycap in a list that includes apps with no window on screen: after the
+    /// picker closes Tinycap may have none, and the earlier on-screen-only list
+    /// leaves it out. Without it, nothing of Tinycap's is excluded, and the
+    /// click overlay (an exception to that exclusion) would be hidden instead.
+    private func ownApplication(in content: SCShareableContent) async -> SCRunningApplication? {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let allApps = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        let ownApp = (allApps?.applications ?? content.applications).first { $0.processID == ownPID }
+        if ownApp == nil {
+            log.error("Tinycap not found in shareable applications; its own windows will be captured")
+        }
+        return ownApp
+    }
+
     /// Checks the microphone before recording (AU-2, AU-4). Returns the settings to record
     /// with, or nil if the user cancelled.
-    private func prepareAudio(_ settings: RecordingSettings) async -> RecordingSettings? {
+    private func prepareAudio(_ settings: RecordingSettings, soundOnly: Bool = false) async -> RecordingSettings? {
         var settings = settings
         guard settings.recordsMicrophone else { return settings }
 
         // Normally asked when the microphone was turned on; this catches a refusal since.
         if !(await Microphones.requestAccess()) {
+            // Sound alone, from the microphone alone: without it, system audio is recorded.
+            let onlyMicrophone = soundOnly && !settings.recordsSystemAudio
             let alert = NSAlert()
             alert.messageText = "Tinycap can't use the microphone"
-            alert.informativeText = "Allow Tinycap in System Settings → Privacy & Security → Microphone, or record without the microphone."
-            alert.addButton(withTitle: "Record Without Microphone")
+            alert.informativeText = "Allow Tinycap in System Settings → Privacy & Security → Microphone, or record \(onlyMicrophone ? "system audio instead" : "without the microphone")."
+            alert.addButton(withTitle: onlyMicrophone ? "Record System Audio" : "Record Without Microphone")
             alert.addButton(withTitle: "Open System Settings")
             alert.addButton(withTitle: "Cancel")
             NSApp.activate()
@@ -351,10 +393,11 @@ final class RecordingCoordinator {
 
         Task {
             do {
+                let soundOnly = recorder.isSoundOnly
                 let master = try await recorder.stop()
                 state = .idle
                 guard !quitIfWaiting() else { return }
-                openPreview(master, source: source)
+                openPreview(master, source: source, soundOnly: soundOnly)
                 source = nil
             } catch {
                 state = .idle
@@ -391,8 +434,8 @@ final class RecordingCoordinator {
 
     // MARK: - Preview
 
-    private func openPreview(_ master: URL, source: CaptureSource? = nil) {
-        let controller = PreviewWindowController(master: master, source: source) { [weak self] closed in
+    private func openPreview(_ master: URL, source: CaptureSource? = nil, soundOnly: Bool = false) {
+        let controller = PreviewWindowController(master: master, source: source, soundOnly: soundOnly) { [weak self] closed in
             self?.previews.removeAll { $0 === closed }
         }
         previews.append(controller)
@@ -409,17 +452,17 @@ final class RecordingCoordinator {
 
         Task {
             // A master cut off before it was finished (a crash, a force quit) can't be read.
-            var masters: [URL] = []
+            var masters: [(url: URL, soundOnly: Bool)] = []
             var damaged: [URL] = []
             for url in found {
-                if (try? await MasterInfo.load(url)) != nil { masters.append(url) } else { damaged.append(url) }
+                if let info = try? await MasterInfo.load(url) { masters.append((url, info.isSoundOnly)) } else { damaged.append(url) }
             }
             offerDamaged(damaged)
             offerUnsaved(masters)
         }
     }
 
-    private func offerUnsaved(_ masters: [URL]) {
+    private func offerUnsaved(_ masters: [(url: URL, soundOnly: Bool)]) {
         guard !masters.isEmpty else { return }
         let alert = NSAlert()
         alert.messageText = masters.count == 1
@@ -434,9 +477,9 @@ final class RecordingCoordinator {
         NSApp.activate()
         switch alert.runModal() {
         case .alertFirstButtonReturn:
-            masters.prefix(5).forEach { openPreview($0) }
+            masters.prefix(5).forEach { openPreview($0.url, soundOnly: $0.soundOnly) }
         case .alertSecondButtonReturn:
-            masters.forEach { try? FileManager.default.removeItem(at: $0) }
+            masters.forEach { try? FileManager.default.removeItem(at: $0.url) }
         default:
             break
         }

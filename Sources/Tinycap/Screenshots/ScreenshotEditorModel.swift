@@ -127,7 +127,7 @@ final class ScreenshotEditorModel {
         revision += 1
         selectedID = select ?? (new.contains { $0.id == selectedID } ? selectedID : nil)
         undoManager.registerUndo(withTarget: self) { model in
-            model.commit(old, name: name, select: oldSelection)
+            MainActor.assumeIsolated { model.commit(old, name: name, select: oldSelection) }
         }
         undoManager.setActionName(name)
         scheduleEstimate()

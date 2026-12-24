@@ -2,7 +2,7 @@
 
 [![Downloads](https://img.shields.io/github/downloads/soleo/tinycap/total?label=downloads)](https://github.com/soleo/tinycap/releases)
 
-A small, native macOS menu-bar screen recorder and screenshot tool. Record a window, a screen, a dragged area or a connected iPhone or iPad and save it as MP4, WebM or GIF, or take a screenshot and mark it up with arrows, text, pixelation and a crop. Everything stays on your Mac.
+A small, native macOS menu-bar screen recorder and screenshot tool. Record a window, a screen, a dragged area or a connected iPhone or iPad and save it as MP4, WebM or GIF, record just sound as M4A or WAV, or take a screenshot and mark it up with arrows, text, pixelation and a crop. Everything stays on your Mac.
 
 Requires macOS 15 Sequoia or later. MIT licensed.
 
@@ -48,13 +48,14 @@ Updated daily by [a workflow](.github/workflows/download-stats.yml) from GitHub'
 Recording (capture, trim, MP4 / WebM / GIF export), screenshots with an annotation editor, and daily update checks are in place.
 
 **Capture**
-- Menu-bar app with no Dock icon: Screenshot Area / Window / Screen, Record Window / Screen / Area, Open Recent, Settings, Report a Bug, Send Feedback, Quit. Opening the app again while it runs shows a small window with the record buttons.
+- Menu-bar app with no Dock icon: Screenshot Area / Window / Screen, Record Window / Screen / Area / Sound, Open Recent, Settings, Report a Bug, Send Feedback, Quit. Opening the app again while it runs shows a small window with the record buttons.
 - Area mode: dimmed overlay on every display, drag a rectangle, live W × H in points, move/resize handles, Return to record, Esc to cancel, floating bar with frame rate, cursor, system audio and microphone
 - Window mode: hover highlights the window under the cursor, click to record; keeps recording when the window moves
 - Screen mode: picks the display straight away, or lets you click one when there are several
 - ScreenCaptureKit (`SCRecordingOutput`) writes an H.264 master (with sound, Tinycap writes it itself from the video stream and a separate audio stream); 15/30/60 fps, Retina or 1×, cursor on/off
 - Optional 3-2-1 countdown and click highlights (yellow rings) in every recording mode
 - Optional sound: system audio (everything the Mac plays, in every mode) and the microphone, from the input device you pick in the menu, the area bar or Settings. They're recorded as separate tracks; Microphone permission is asked the first time you turn the mic on. The mic goes through macOS voice processing by default, so speaker sound doesn't echo in it (Settings → Recording → Reduce echo from speakers)
+- Record Sound: system audio, the microphone or both, with no video. It uses the same sound settings; with both off it records system audio. The two sources are kept in step, and a recording cut off by a crash can still be opened, up to its last few seconds
 - While recording, the menu-bar icon shows the elapsed time; click it to stop
 - iPhone and iPad over a cable: each connected, unlocked device that trusts the Mac gets Record <device> and Screenshot <device> in the menu. A window shows its screen live with Record, Stop, Screenshot and a Sound switch for the app's own sounds. macOS lists these devices as cameras, so Camera permission is asked the first time
 
@@ -64,6 +65,7 @@ Recording (capture, trim, MP4 / WebM / GIF export), screenshots with an annotati
 - MP4 as H.264 or HEVC, quality slider, size Full / Half / fixed width, with output size and an estimated file size
 - App Store Preview preset for device and portrait recordings: the size App Store Connect accepts (886 × 1920 for current iPhones, 1080 × 1920 for Home-button iPhones, 1200 × 1600 for iPad, turned for landscape), H.264 at a constant 30 fps, stereo AAC (silent if there's no sound), and a warning when the clip isn't 15–30 s
 - Sound plays in the preview, with a switch per source; MP4 mixes the sources that are on into one AAC track, or keeps them as separate tracks for video editors (browsers play only the first). WebM and GIF are video only
+- Sound recordings: M4A (AAC) or WAV (16-bit, 48 kHz), with the same trim. M4A mixes the sources that are on or keeps them as separate tracks; WAV always mixes them
 - WebM (VP9) with a quality slider and size; keeps the recording's real frame timing, tagged BT.709 so browsers show the right colors
 - GIF with presets (Small, Balanced, High), frame rate 5–30, size, 32–256 colors, ordered dithering, loop, duplicate-frame dropping, and "Fit under N MB"
 - File-size estimate from a short sample encode, for MP4 and GIF
@@ -78,7 +80,7 @@ Recording (capture, trim, MP4 / WebM / GIF export), screenshots with an annotati
 - Export: ⌘C, ⌘S or drag out; PNG or JPEG at 2× or 1× with the pixel and file size shown; no metadata in the file
 
 **Settings**
-- General: launch at login, save folder, file name pattern, daily update check, editable global shortcuts (defaults ⌃⌥⌘4 screenshot area, ⌃⌥⌘A area, ⌃⌥⌘W window, ⌃⌥⌘S screen, ⌃⌥⌘. stop)
+- General: launch at login, save folder, file name pattern, daily update check, editable global shortcuts (defaults ⌃⌥⌘4 screenshot area, ⌃⌥⌘A area, ⌃⌥⌘W window, ⌃⌥⌘S screen, ⌃⌥⌘D sound, ⌃⌥⌘. stop)
 - Recording: frame rate, cursor, Retina, click highlights, countdown
 - Export: default format, MP4 codec/quality/size, WebM quality/size, GIF preset, loop and fit target
 - Screenshot: after capture, format, scale, window shadow, default annotation style
@@ -100,13 +102,17 @@ Tinycap has its own GIF encoder (`Sources/TinycapCore/GIFEncoder.swift`), writte
 ```sh
 scripts/build-app.sh            # release, universal (arm64 + x86_64) → build/Tinycap.app
 CONFIG=debug scripts/build-app.sh
+VARIANT=dev scripts/build-app.sh   # → build/Tinycap Dev.app: its own settings and permissions, no updater
 scripts/test.sh                 # unit tests for TinycapCore + WebM bridge round trip
 scripts/export-check.sh         # encodes a synthetic recording to MP4, WebM and GIF and verifies the files
+scripts/sound-check.sh          # records generated sound with no video, exports M4A and WAV and verifies the files
 scripts/build-vpx.sh            # builds libvpx + libwebm from pinned source (run automatically by the others)
 open build/Tinycap.app
 ```
 
-`swift build` and `swift test` also work, and `Package.swift` opens in Xcode (run `scripts/build-vpx.sh` once first).
+The scripts need only the Command Line Tools (Swift 6.1 or later), not Xcode. XCTest comes with Xcode, so without it `scripts/test.sh` runs the same tests on a small stand-in (`Tests/XCTestStandIn`).
+
+With Xcode, `swift build` and `swift test` also work, and `Package.swift` opens in Xcode (run `scripts/build-vpx.sh` once first).
 
 ### WebM dependencies
 
@@ -229,7 +235,7 @@ The script removes the light backdrop around the tile, centers it on Apple's 824
 | `Sources/Tinycap/Capture` | `ScreenRecorder` (ScreenCaptureKit) |
 | `Sources/Tinycap/Recording` | `RecordingCoordinator`: select → record → stop → preview |
 | `Sources/Tinycap/Editor` | Preview window: player, trim scrubber, export controls |
-| `Sources/Tinycap/Export` | `Exporter` protocol; MP4 (AVAssetReader → AVAssetWriter), WebM (I420 planes → VPXBridge), GIF (vImage → `GIFEncoder`); size estimates |
+| `Sources/Tinycap/Export` | `Exporter` protocol; MP4 (AVAssetReader → AVAssetWriter), WebM (I420 planes → VPXBridge), GIF (vImage → `GIFEncoder`), M4A and WAV; size estimates |
 | `Sources/VPXBridge` | C interface over libvpx and libwebm (encoder + muxer, linked into the app) |
 | `Sources/VPXInspect` | Parses and decodes WebM files; used only by the checks |
 | `Sources/Tinycap/Hotkeys` | Global shortcuts via Carbon `RegisterEventHotKey`, shortcut recorder |

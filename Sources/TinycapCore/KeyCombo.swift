@@ -48,7 +48,7 @@ public struct KeyCombo: Codable, Sendable, Hashable {
 }
 
 public enum ShortcutAction: String, CaseIterable, Sendable, Codable {
-    case screenshotArea, recordArea, recordWindow, recordScreen, stop
+    case screenshotArea, recordArea, recordWindow, recordScreen, recordSound, stop
 
     public var title: String {
         switch self {
@@ -56,13 +56,14 @@ public enum ShortcutAction: String, CaseIterable, Sendable, Codable {
         case .recordArea: return "Record Area"
         case .recordWindow: return "Record Window"
         case .recordScreen: return "Record Screen"
+        case .recordSound: return "Record Sound"
         case .stop: return "Stop Recording"
         }
     }
 
     public var defaultsKey: String { "shortcut.\(rawValue)" }
 
-    /// ⌃⌥⌘4 for a screenshot (like ⇧⌘4), ⌃⌥⌘A / W / S / period for recording.
+    /// ⌃⌥⌘4 for a screenshot (like ⇧⌘4), ⌃⌥⌘A / W / S / D / period for recording.
     public var defaultCombo: KeyCombo {
         let mods: KeyCombo.Modifiers = [.control, .option, .command]
         switch self {
@@ -70,6 +71,7 @@ public enum ShortcutAction: String, CaseIterable, Sendable, Codable {
         case .recordArea: return KeyCombo(keyCode: 0x00, modifiers: mods, keyName: "A")
         case .recordWindow: return KeyCombo(keyCode: 0x0D, modifiers: mods, keyName: "W")
         case .recordScreen: return KeyCombo(keyCode: 0x01, modifiers: mods, keyName: "S")
+        case .recordSound: return KeyCombo(keyCode: 0x02, modifiers: mods, keyName: "D")
         case .stop: return KeyCombo(keyCode: 0x2F, modifiers: mods, keyName: ".")
         }
     }
