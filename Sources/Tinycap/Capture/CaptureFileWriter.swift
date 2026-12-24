@@ -35,7 +35,7 @@ final class CaptureFileWriter: NSObject, SCStreamOutput, @unchecked Sendable {
     private let video: AVAssetWriterInput?
     private let audio: [AudioSource: AVAssetWriterInput]
     private var sessionStart: CMTime?
-    /// Where each source's sound ends so far, in a sound recording.
+    /// Where each source's sound ends so far in the file.
     private var soundEnd: [AudioSource: CMTime] = [:]
     private var lastTime: CMTime = .zero
     private var lastVideoTime: CMTime?
@@ -169,27 +169,34 @@ final class CaptureFileWriter: NSObject, SCStreamOutput, @unchecked Sendable {
         }
         guard let start = sessionStart else { return }
         guard time >= start, input.isReadyForMoreMediaData else { return }
-        if video == nil { fillGap(before: sample, from: source, input: input, start: start) }
-        guard input.append(sample) else { return }
+        // A source whose clock runs fast gets ahead of its times; a skipped buffer brings it back.
+        if let end = soundEnd[source], end - time > Self.allowedSlip { return }
+        guard fillGap(before: sample, from: source, input: input, start: start), input.append(sample) else { return }
         let end = time + sample.duration
         lastTime = max(lastTime, end.isValid ? end : time)
         if end.isValid { soundEnd[source] = (soundEnd[source] ?? time) + sample.duration }
     }
 
-    /// Keeps the sources of a sound recording in step. The writer joins a source's buffers
-    /// end to end whatever their times say, so where one starts late or misses some, silence
-    /// goes in. Later on, differences too short to hear are left until they add up.
-    private func fillGap(before sample: CMSampleBuffer, from source: AudioSource, input: AVAssetWriterInput, start: CMTime) {
+    /// How far a source may be from its times: too short to hear.
+    private static let allowedSlip = CMTime(value: 50, timescale: 1000)
+
+    /// Keeps each source in step with the picture and the other sources. The writer joins a
+    /// source's buffers end to end whatever their times say, so where one starts late or
+    /// misses some, silence goes in. Later on, differences too short to hear are left until
+    /// they add up. False if the writer can't take more yet: `sample` is lost then, and the
+    /// next one's gap covers it.
+    private func fillGap(before sample: CMSampleBuffer, from source: AudioSource, input: AVAssetWriterInput, start: CMTime) -> Bool {
         let time = sample.presentationTimeStamp
-        let allowed = CMTime(value: soundEnd[source] == nil ? 0 : 50, timescale: 1000)
         var end = soundEnd[source] ?? start
-        guard time - end > allowed else { return }
-        while time > end, input.isReadyForMoreMediaData,
-              let silence = sample.silence(at: end, lasting: min(time - end, CMTime(value: 1, timescale: 1))),
-              input.append(silence) {
+        guard time - end > (soundEnd[source] == nil ? .zero : Self.allowedSlip) else { return true }
+        while time > end {
+            guard input.isReadyForMoreMediaData else { return false }
+            guard let silence = sample.silence(at: end, lasting: min(time - end, CMTime(value: 1, timescale: 1))),
+                  input.append(silence) else { break }
             end = end + silence.duration
+            soundEnd[source] = end
         }
-        soundEnd[source] = end
+        return input.isReadyForMoreMediaData
     }
 
     /// Microphone samples from `EchoCancelledMicrophone`, timed on the same host clock.
